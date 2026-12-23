@@ -25,12 +25,13 @@ Open the official DeepSeek web app in Chrome's native side panel while reading, 
 DeepSeek Sidebar opens **[chat.deepseek.com](https://chat.deepseek.com/)** in Chrome's native side panel. It uses the website's chat interface and requires no API key. Accounts, models, history, and messaging are handled by the official website.
 
 - **Official web app.** View DeepSeek and the current page side by side.
-- **Add selected text.** Use the context menu or a keyboard shortcut to add a selection to the official composer.
+- **Automatic selection capture.** With the sidebar open, selected text is automatically added to the official composer.
+- **Page identity.** The sidebar header shows the active tab's title and full URL.
 - **Keep existing drafts.** Text is appended in order. Review and edit it before sending; the extension does not send messages automatically.
 - **Pending selections.** Text is stored locally per window until the composer is ready. Right-click the extension icon to retry or clear it.
 - **No extension backend or telemetry.** Zero third-party runtime dependencies, with documented permissions and data flow.
 
-**Testing:** The current release has been tested in Chrome for login, messaging, and adding selected text. Automated tests cover draft preservation, no automatic sending, queue isolation, and embedding rules. See [Testing](docs/TESTING.md) for details.
+**Testing:** Core features have prior Chrome usage coverage. Please manually verify automatic selection capture and page identity using [Testing](docs/TESTING.md). Automated checks cover draft preservation, no automatic sending, queue isolation, and embedding rules.
 
 ## Install
 
@@ -48,7 +49,7 @@ No build step or npm installation is required. Keep the extracted folder in plac
 
 Click the <img src="icons/icon.svg" width="16" height="16" alt="DeepSeek Sidebar icon"> in the toolbar to open the panel. Drag its edge to adjust the width; Chrome settings control which side it appears on.
 
-Select text on a web page, right-click, and choose **添加到 DeepSeek 输入框** (“Add to DeepSeek composer”). Review and edit the text in the composer, then send it yourself.
+Open the sidebar, then select text on a regular web page. After the selection settles, it is automatically added to the DeepSeek composer. The header shows the active page title and full URL. Review and edit the text before sending it yourself; the extension does not submit messages or read the entire page body.
 
 The default shortcut is **Alt + Shift + D**, or **Option + Shift + D** on macOS. Configure it at `chrome://extensions/shortcuts`. With selected text, it opens the panel and adds the text (without closing an already open panel). Without a selection, it only toggles the panel.
 
@@ -62,7 +63,7 @@ Each window accepts up to 20 pending selections of up to 60,000 characters each.
 
 The extension does not collect credentials, create user accounts, or run analytics, ads, or a content proxy. Pending text is stored in local session storage. The website may read text once it is added to the composer, even before you send it. DeepSeek's privacy policy applies to that content.
 
-Persistent host access is restricted to `chat.deepseek.com`. Selection reading on other pages requires a user action.
+The extension requests HTTP/HTTPS website access so it can detect selections and show page title/URL while the sidebar is open. It dynamically injects its selection listener only into the active tab; switching pages or closing the panel disables it. Chrome shows a broad website-access warning during installation.
 
 **Embedding security:** The extension removes framing restrictions and CSP response headers from matching official-site subframes initiated by this extension. This weakens some protections for those embedded documents. Ordinary top-level tabs are outside the rule's scope. Review the [full permission and privacy documentation](docs/PRIVACY.md) before use.
 

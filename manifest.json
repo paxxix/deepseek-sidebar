@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "DeepSeek 小副屏",
-  "version": "1.0.4",
-  "description": "在 Chrome 原生侧边栏使用 DeepSeek 官网，支持将网页选中文字添加到输入框。",
+  "version": "1.0.5",
+  "description": "在 Chrome 原生侧边栏使用 DeepSeek 官网，网页划词后自动加入会话草稿并显示网页标题和网址。",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
@@ -13,7 +13,9 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
-    "https://chat.deepseek.com/*"
+    "https://chat.deepseek.com/*",
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js",

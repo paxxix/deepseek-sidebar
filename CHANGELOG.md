@@ -4,6 +4,17 @@ Notable changes are documented here. Version numbers follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.0.5]
+
+### Added
+- Automatically append stable text selections while the sidebar is open.
+- Show the active page title and full URL in the sidebar header.
+- Dynamically enable the selection listener only on the active page.
+
+### Fixed
+- Avoid posting bridge messages to the iframe before the DeepSeek page has loaded.
+- Wait for the extension's embedding rule before starting the iframe request.
+
 ## [1.0.4]
 
 ### Changed

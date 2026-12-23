@@ -4,6 +4,7 @@ import {
 } from "./shared.js";
 
 const panelPorts = new Map();
+const selectionTabsByWindow = new Map();
 let mutation = Promise.resolve();
 
 function serialized(task) {
@@ -19,6 +20,13 @@ async function getState() {
 
 function post(port, message) {
   try { port.postMessage(message); } catch { /* Disconnected panel. */ }
+}
+
+function updatePageSelection(tabId, enabled) {
+  if (!Number.isInteger(tabId)) return;
+  void chrome.tabs.sendMessage(tabId, {
+    type: enabled ? "SELECTION_ACTIVE" : "SELECTION_DISABLED",
+  }).catch(() => {});
 }
 
 async function publish(windowId, state) {
@@ -153,6 +161,29 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 });
 
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== "ADD_SELECTION_FROM_PAGE") return;
+  const tab = sender.tab;
+  const sourceUrl = sender.url ?? tab?.url ?? "";
+  if (sender.id !== chrome.runtime.id || !Number.isInteger(tab?.id) ||
+      !Number.isInteger(tab?.windowId) || !/^https?:\/\//i.test(sourceUrl)) {
+    sendResponse({ ok: false, error: "只能从普通网页添加选中文字。" });
+    return;
+  }
+  const windowId = tab.windowId;
+  if (!panelPorts.get(windowId)?.size || selectionTabsByWindow.get(windowId) !== tab.id) {
+    sendResponse({ ok: false, error: "请先在此网页打开 DeepSeek 侧栏。" });
+    return;
+  }
+  void enqueue(windowId, message.text).then(() => {
+    sendResponse({ ok: true });
+  }).catch(async (error) => {
+    await reportError(windowId, error);
+    sendResponse({ ok: false, error: error.message || "添加失败。" });
+  }).catch(console.error);
+  return true;
+});
+
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command !== "add-selection" || !Number.isInteger(tab?.windowId)) return;
   const windowId = tab.windowId;
@@ -183,13 +214,18 @@ chrome.runtime.onConnect.addListener((port) => {
     if (windowId !== undefined) {
       const ports = panelPorts.get(windowId);
       ports?.delete(port);
-      if (!ports?.size) panelPorts.delete(windowId);
+      if (!ports?.size) {
+        panelPorts.delete(windowId);
+        updatePageSelection(selectionTabsByWindow.get(windowId), false);
+        selectionTabsByWindow.delete(windowId);
+      }
     }
   });
   port.onMessage.addListener((message) => {
     void (async () => {
       if (message.type === "REGISTER") {
         if (windowId !== undefined || !Number.isInteger(message.windowId)) return;
+        await configured;
         await chrome.windows.get(message.windowId);
         windowId = message.windowId;
         const ports = panelPorts.get(windowId) ?? new Set();
@@ -207,12 +243,26 @@ chrome.runtime.onConnect.addListener((port) => {
         });
       } else if (message.type === "ERROR") {
         await reportError(windowId, new Error(String(message.error || "添加失败。").slice(0, 512)));
+      } else if (message.type === "ACTIVE_TAB") {
+        const nextTabId = Number.isInteger(message.tabId) ? message.tabId : undefined;
+        const previousTabId = selectionTabsByWindow.get(windowId);
+        if (previousTabId !== nextTabId) updatePageSelection(previousTabId, false);
+        if (nextTabId === undefined) {
+          selectionTabsByWindow.delete(windowId);
+          return;
+        }
+        const tab = await chrome.tabs.get(nextTabId);
+        if (tab.windowId !== windowId || !/^https?:\/\//i.test(tab.url ?? "")) return;
+        selectionTabsByWindow.set(windowId, nextTabId);
+        updatePageSelection(nextTabId, true);
       }
     })().catch((error) => reportError(windowId, error)).catch(console.error);
   });
 });
 
 chrome.windows.onRemoved.addListener((windowId) => {
+  updatePageSelection(selectionTabsByWindow.get(windowId), false);
+  selectionTabsByWindow.delete(windowId);
   panelPorts.delete(windowId);
   void changeState(windowId, (state) => {
     delete state.queues[windowId];

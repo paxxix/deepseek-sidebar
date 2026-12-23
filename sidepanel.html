@@ -8,6 +8,13 @@
   <script type="module" src="sidepanel.js"></script>
 </head>
 <body>
+  <header class="page-bar" aria-label="当前标签页">
+    <span class="page-mark" aria-hidden="true">↗</span>
+    <div class="page-details" aria-live="polite">
+      <strong id="page-title">读取网页信息中…</strong>
+      <span id="page-url"></span>
+    </div>
+  </header>
   <iframe id="deepseek-frame" title="DeepSeek 官方网页版"
     allow="clipboard-read; clipboard-write"
     referrerpolicy="no-referrer"></iframe>

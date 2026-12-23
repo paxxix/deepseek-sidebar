@@ -18,7 +18,7 @@ async function fixture({ nativeClose = true } = {}) {
   let selection = "选择的文字";
   let denyScripts = false;
   const chrome = {
-    runtime: { id, getURL: (path) => `chrome-extension://${id}/${path}`, onInstalled: event(), onConnect: event() },
+    runtime: { id, getURL: (path) => `chrome-extension://${id}/${path}`, onInstalled: event(), onConnect: event(), onMessage: event() },
     storage: { session: {
       async get(key) { return structuredClone({ [key]: data[key] }); },
       async set(values) { Object.assign(data, structuredClone(values)); },
@@ -33,7 +33,11 @@ async function fixture({ nativeClose = true } = {}) {
     action: { async setBadgeBackgroundColor() {}, async setBadgeText({ text }) { calls.push({ badge: text }); }, async setTitle({ title }) { calls.push({ title }); } },
     contextMenus: { async removeAll() { menus.length = 0; }, create(menu) { menus.push(menu); }, onClicked: event() },
     commands: { onCommand: event() },
-    tabs: { async create(options) { calls.push({ newTab: options }); } },
+    tabs: {
+      async create(options) { calls.push({ newTab: options }); },
+      async get(tabId) { return { id: tabId, windowId: 4, url: "https://reader.example/" }; },
+      async sendMessage(tabId, message) { calls.push({ pageMessage: { tabId, message } }); },
+    },
     scripting: { async executeScript(options) {
       calls.push({ script: options });
       if (denyScripts) throw new Error("No access");
@@ -51,6 +55,14 @@ async function fixture({ nativeClose = true } = {}) {
       { id: windowId * 10, windowId },
     );
   }
+  async function addFromPage(text, sender) {
+    let response;
+    chrome.runtime.onMessage.emit(
+      { type: "ADD_SELECTION_FROM_PAGE", text }, sender, (result) => { response = result; },
+    );
+    await flush();
+    return response;
+  }
   async function panel(windowId = 1, senderUrl = chrome.runtime.getURL("sidepanel.html")) {
     const messages = [];
     let disconnected = false;
@@ -65,7 +77,7 @@ async function fixture({ nativeClose = true } = {}) {
     await flush();
     return { port, messages, isDisconnected: () => disconnected };
   }
-  return { chrome, calls, opened, menus, click, panel, state,
+  return { chrome, calls, opened, menus, click, panel, state, addFromPage,
     selection(value) { selection = value; }, denyScripts() { denyScripts = true; } };
 }
 
@@ -94,6 +106,25 @@ test("concurrent selections are retained in order without saving source URLs", a
   assert.deepEqual(f.opened, [1, 1]);
   assert.deepEqual(f.state().queues[1].map(({ text }) => text), ["  first\nline  ", "second"]);
   assert.deepEqual(Object.keys(f.state().queues[1][0]).sort(), ["createdAt", "id", "text"]);
+});
+
+test("active webpage selection auto-adds only while its window sidebar is open", async () => {
+  const f = await fixture();
+  const panel = await f.panel(4);
+  panel.port.onMessage.emit({ type: "ACTIVE_TAB", tabId: 44 });
+  await flush();
+  assert(f.calls.some(({ pageMessage }) => pageMessage?.tabId === 44 && pageMessage.message.type === "SELECTION_ACTIVE"));
+  const sender = {
+    id: "test-extension-id",
+    url: "https://reader.example/",
+    tab: { id: 44, windowId: 4, url: "https://reader.example/" },
+  };
+  assert.deepEqual(await f.addFromPage("自动加入选区", sender), { ok: true });
+  assert.equal(f.state().queues[4][0].text, "自动加入选区");
+  panel.port.disconnect();
+  assert(f.calls.some(({ pageMessage }) => pageMessage?.tabId === 44 && pageMessage.message.type === "SELECTION_DISABLED"));
+  assert.equal((await f.addFromPage("侧栏关闭", sender)).ok, false);
+  assert.equal(f.state().queues[4].length, 1);
 });
 
 test("queue acknowledgement is isolated by window and publication follows storage", async () => {

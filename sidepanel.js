@@ -1,8 +1,9 @@
 import { DEEPSEEK_URL } from "./shared.js";
 
-// There is intentionally no extension UI: this page is only a full-size iframe.
 const NAMESPACE = "deepseek-sidebar-v1";
 const frame = document.querySelector("#deepseek-frame");
+const pageTitle = document.querySelector("#page-title");
+const pageUrl = document.querySelector("#page-url");
 const { id: windowId } = await chrome.windows.getCurrent();
 const token = crypto.randomUUID();
 
@@ -14,9 +15,80 @@ let inFlight;
 let paused = false;
 let bridgeTimer;
 let pingTimer;
+let portRegistered = false;
+let selectionTabId;
+let frameStarted = false;
+let pageRefreshRevision = 0;
+
+function startFrame() {
+  if (frameStarted) return;
+  frameStarted = true;
+  frame.src = DEEPSEEK_URL;
+}
+
+function showPage(title, url) {
+  pageTitle.textContent = title || "网页信息不可用";
+  pageTitle.title = title || "网页信息不可用";
+  pageUrl.textContent = url || "";
+  pageUrl.title = url || "";
+}
+
+function setSelectionTab(tabId) {
+  if (portRegistered && port) {
+    port.postMessage({ type: "ACTIVE_TAB", tabId: Number.isInteger(tabId) ? tabId : null });
+  }
+}
+
+async function refreshPageContext() {
+  const revision = ++pageRefreshRevision;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    if (revision !== pageRefreshRevision) return;
+    if (!Number.isInteger(tab?.id)) {
+      selectionTabId = undefined;
+      showPage("网页信息不可用", "");
+      setSelectionTab(null);
+      return;
+    }
+    showPage(tab.title || "受保护页面", tab.url || "");
+    if (!/^https?:\/\//i.test(tab.url || "")) {
+      selectionTabId = undefined;
+      setSelectionTab(null);
+      return;
+    }
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["selection.js"] });
+      if (revision !== pageRefreshRevision) return;
+      selectionTabId = tab.id;
+      setSelectionTab(tab.id);
+    } catch {
+      if (revision !== pageRefreshRevision) return;
+      selectionTabId = undefined;
+      setSelectionTab(null);
+    }
+  } catch {
+    if (revision !== pageRefreshRevision) return;
+    selectionTabId = undefined;
+    showPage("网页信息不可用", "");
+    setSelectionTab(null);
+  }
+}
+
+chrome.tabs.onActivated.addListener(({ windowId: activatedWindowId }) => {
+  if (activatedWindowId === windowId) void refreshPageContext();
+});
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (tab?.windowId === windowId && tab.active &&
+      (changeInfo.status === "complete" || changeInfo.url || changeInfo.title)) {
+    void refreshPageContext();
+  }
+});
+window.addEventListener("pagehide", () => setSelectionTab(null));
 
 function sendToFrame(message) {
-  frame.contentWindow?.postMessage({ namespace: NAMESPACE, token, ...message }, "https://chat.deepseek.com");
+  try {
+    frame.contentWindow?.postMessage({ namespace: NAMESPACE, token, ...message }, "https://chat.deepseek.com");
+  } catch {}
 }
 
 function pause(error) {
@@ -57,6 +129,9 @@ function connect() {
       return;
     }
     if (message.type !== "STATE") return;
+    portRegistered = true;
+    startFrame();
+    setSelectionTab(selectionTabId);
     entries = message.entries;
     if (inFlight && !entries.some(({ id }) => id === inFlight.id)) {
       clearTimeout(bridgeTimer);
@@ -106,5 +181,4 @@ frame.addEventListener("load", () => {
 });
 
 connect();
-frame.src = DEEPSEEK_URL;
-pingBridge();
+void refreshPageContext();

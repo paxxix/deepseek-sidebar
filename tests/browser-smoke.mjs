@@ -110,18 +110,19 @@ try {
   await panel.goto(`chrome-extension://${id}/sidepanel.html`);
   const layout = await panel.evaluate(() => ({
     children: Array.from(document.body.children, (node) => node.tagName),
+    headerHeight: document.querySelector(".page-bar").getBoundingClientRect().height,
     x: document.querySelector("iframe").getBoundingClientRect().x,
     y: document.querySelector("iframe").getBoundingClientRect().y,
     width: document.querySelector("iframe").getBoundingClientRect().width,
     height: document.querySelector("iframe").getBoundingClientRect().height,
     viewport: [innerWidth, innerHeight],
   }));
-  assert.deepEqual(layout.children, ["IFRAME"]);
+  assert.deepEqual(layout.children, ["HEADER", "IFRAME"]);
   assert.equal(layout.x, 0);
-  assert.equal(layout.y, 0);
+  assert.equal(layout.y, layout.headerHeight);
   assert.equal(layout.width, layout.viewport[0]);
-  assert.equal(layout.height, layout.viewport[1]);
-  console.log("PASS: sidebar has only a full-size website iframe; no custom UI.");
+  assert.equal(layout.height, layout.viewport[1] - layout.headerHeight);
+  console.log("PASS: sidebar shows the active page title and URL above the website iframe.");
   async function waitForQueue(count) {
     for (let attempt = 0; attempt < 100; attempt++) {
       const queue = await worker.evaluate(async ({ windowId }) =>
@@ -145,7 +146,7 @@ try {
   pending = await worker.evaluate(async ({ windowId }) => (await chrome.storage.session.get("deepseekSidebarState")).deepseekSidebarState.queues[windowId], { windowId });
   assert.equal(pending.length, 0);
   console.log("PASS: two queued selections append in order, preserve the draft, and never submit.");
-  await panel.screenshot({ path: join(artifacts, "iframe-only-mock.png") });
+  await panel.screenshot({ path: join(artifacts, "sidebar-page-header-mock.png") });
 
   // Verify the real browser's contenteditable/execCommand bridge as well.
   richText = true;
