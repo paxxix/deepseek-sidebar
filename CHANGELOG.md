@@ -4,6 +4,13 @@ Notable changes are documented here. Version numbers follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.0.6]
+
+### Changed
+- Display automatically captured webpage selections as individual quote cards above the composer instead of appending them to the draft.
+- Merge remaining quotes with the user's draft only on an explicit send action; remove submitted quotes when the website clears its composer.
+- Allow individual quote removal and update queue controls, privacy guidance, and tests.
+
 ## [1.0.5]
 
 ### Added

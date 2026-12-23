@@ -1,6 +1,7 @@
-import { DEEPSEEK_URL } from "./shared.js";
+import { DEEPSEEK_URL, MAX_QUEUE_LENGTH } from "./shared.js";
 
 const NAMESPACE = "deepseek-sidebar-v1";
+const deepseekOrigin = new URL(DEEPSEEK_URL).origin;
 const frame = document.querySelector("#deepseek-frame");
 const pageTitle = document.querySelector("#page-title");
 const pageUrl = document.querySelector("#page-url");
@@ -10,11 +11,6 @@ const token = crypto.randomUUID();
 let port;
 let entries = [];
 let bridgeReady = false;
-let editorAvailable = false;
-let inFlight;
-let paused = false;
-let bridgeTimer;
-let pingTimer;
 let portRegistered = false;
 let selectionTabId;
 let frameStarted = false;
@@ -85,62 +81,29 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 window.addEventListener("pagehide", () => setSelectionTab(null));
 
-function sendToFrame(message) {
-  try {
-    frame.contentWindow?.postMessage({ namespace: NAMESPACE, token, ...message }, "https://chat.deepseek.com");
-  } catch {}
-}
-
-function pause(error) {
-  paused = true;
-  // Errors are surfaced on Chrome's extension icon, never inside the sidebar.
-  port?.postMessage({ type: "ERROR", error });
-}
-
-function pingBridge() {
-  clearInterval(pingTimer);
-  sendToFrame({ type: "PING" });
-  // document_idle injection may happen after the iframe's load event.
-  pingTimer = setInterval(() => {
-    if (bridgeReady) clearInterval(pingTimer);
-    else sendToFrame({ type: "PING" });
-  }, 500);
-}
-
-function deliver() {
-  if (!port || !editorAvailable || inFlight || paused || !entries.length) return;
-  const entry = entries[0];
-  inFlight = { id: entry.id, awaitingStorage: false };
-  sendToFrame({ type: "APPEND", id: entry.id, text: entry.text });
-  bridgeTimer = setTimeout(() => {
-    if (!inFlight || inFlight.id !== entry.id) return;
-    inFlight = undefined;
-    pause("添加确认超时。请检查输入框：文字已添加时，右键扩展图标清空待添加文字；未添加时选择重试添加。");
-  }, 6000);
+function syncQuotes() {
+  if (!bridgeReady) return;
+  frame.contentWindow?.postMessage({ namespace: NAMESPACE, token, type: "SYNC" }, deepseekOrigin);
 }
 
 function connect() {
   port = chrome.runtime.connect({ name: "deepseek-sidebar" });
   port.onMessage.addListener((message) => {
     if (message.type === "RETRY") {
-      paused = false;
-      sendToFrame({ type: "PING" });
-      deliver();
+      syncQuotes();
       return;
     }
     if (message.type !== "STATE") return;
-    portRegistered = true;
-    startFrame();
-    setSelectionTab(selectionTabId);
-    entries = message.entries;
-    if (inFlight && !entries.some(({ id }) => id === inFlight.id)) {
-      clearTimeout(bridgeTimer);
-      inFlight = undefined;
+    if (!portRegistered) {
+      portRegistered = true;
+      startFrame();
+      setSelectionTab(selectionTabId);
     }
-    if (!entries.length) paused = false;
-    deliver();
+    entries = Array.isArray(message.entries) ? message.entries : [];
+    syncQuotes();
   });
   port.onDisconnect.addListener(() => {
+    portRegistered = false;
     port = undefined;
     setTimeout(connect, 500);
   });
@@ -148,36 +111,31 @@ function connect() {
 }
 
 window.addEventListener("message", (event) => {
-  if (event.origin !== "https://chat.deepseek.com" ||
-      event.source !== frame.contentWindow ||
-      event.data?.namespace !== NAMESPACE ||
-      event.data.token !== token) return;
-  const message = event.data;
-  if (message.type === "READY") {
-    bridgeReady = true;
-    editorAvailable = message.editorAvailable === true;
-    deliver();
-  } else if (message.type === "APPEND_RESULT" && inFlight?.id === message.id) {
-    if (message.ok) {
-      inFlight.awaitingStorage = true;
-      port?.postMessage({ type: "ACK", id: message.id });
-    } else {
-      clearTimeout(bridgeTimer);
-      inFlight = undefined;
-      pause(message.error || "未能写入 DeepSeek 输入框。文字已保留，可右键扩展图标重试或清空。");
-    }
-  }
+  if (event.origin !== deepseekOrigin || event.source !== frame.contentWindow ||
+      event.data?.namespace !== NAMESPACE || event.data.type !== "READY") return;
+  bridgeReady = true;
+  syncQuotes();
 });
 
-frame.addEventListener("load", () => {
-  bridgeReady = false;
-  editorAvailable = false;
-  if (inFlight) {
-    clearTimeout(bridgeTimer);
-    inFlight = undefined;
-    pause("添加时官网发生跳转。请先检查输入框，再右键扩展图标重试或清空，避免重复添加。");
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || sender.origin !== deepseekOrigin ||
+      message?.namespace !== NAMESPACE || message.token !== token) return;
+  if (message.type === "GET_QUOTES") {
+    respond({ entries: entries.map(({ id, text }) => ({ id, text })) });
+    return;
   }
-  pingBridge();
+  if (message.type === "ERROR" && typeof message.error === "string") {
+    port?.postMessage({ type: "ERROR", error: message.error });
+    return;
+  }
+  const ids = message.type === "QUOTE_REMOVE" ? [message.id] :
+    message.type === "QUOTES_CONSUMED" ? message.ids : null;
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_QUEUE_LENGTH ||
+      !ids.every((id) => typeof id === "string" && id.length <= 128)) return;
+  const removed = new Set(ids);
+  entries = entries.filter(({ id }) => !removed.has(id));
+  port?.postMessage(message.type === "QUOTE_REMOVE" ?
+    { type: "REMOVE_QUOTE", id: message.id } : { type: "CONSUME_QUOTES", ids });
 });
 
 connect();

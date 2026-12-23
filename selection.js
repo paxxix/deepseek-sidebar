@@ -73,14 +73,14 @@
       position(rect);
       return;
     }
-    notice.textContent = "正在加入 DeepSeek 输入框…";
+    notice.textContent = "正在加入 DeepSeek 侧栏引用…";
     host.style.display = "block";
     position(rect);
     clearTimeout(hideTimer);
     try {
       const response = await chrome.runtime.sendMessage({ type: "ADD_SELECTION_FROM_PAGE", text });
       if (!response?.ok) throw new Error(response?.error || "添加失败，请重试。");
-      notice.textContent = "已加入 DeepSeek 侧栏，可在输入框就绪后编辑并发送。";
+      notice.textContent = "已作为引用加入 DeepSeek 侧栏，可在输入框上方单独移除。";
     } catch (error) {
       notice.textContent = String(error?.message || "添加失败，请重试。").slice(0, 180);
     } finally {

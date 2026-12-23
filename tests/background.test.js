@@ -89,8 +89,8 @@ test("installs only the intended selection menu and scoped embedding rule", asyn
   assert.deepEqual(f.menus.map(({ title }) => title), [
     "deepseek一下",
     "在新标签页打开 DeepSeek",
-    "重试添加",
-    "清空当前窗口待添加文字",
+    "重新显示引用",
+    "清空当前窗口引用",
   ]);
   assert.deepEqual(f.menus[0].contexts, ["selection"]);
   assert(f.menus.slice(1).every((menu) => menu.contexts[0] === "action"));
@@ -127,20 +127,51 @@ test("active webpage selection auto-adds only while its window sidebar is open",
   assert.equal(f.state().queues[4].length, 1);
 });
 
-test("queue acknowledgement is isolated by window and publication follows storage", async () => {
+test("quote removal and consumption target only listed IDs in each window", async () => {
   const f = await fixture();
-  f.click("window one", 1);
+  f.click("one-a", 1);
+  f.click("one-b", 1);
+  f.click("one-c", 1);
   f.click("window two", 2);
   await flush();
   const first = await f.panel(1);
   const second = await f.panel(2);
-  assert.equal(first.messages.at(-1).entries[0].text, "window one");
+  const firstEntries = f.state().queues[1];
+  const secondEntries = f.state().queues[2];
+  assert.deepEqual(first.messages.at(-1).entries.map(({ text }) => text), ["one-a", "one-b", "one-c"]);
   assert.equal(second.messages.at(-1).entries[0].text, "window two");
-  first.port.onMessage.emit({ type: "ACK", id: f.state().queues[1][0].id });
+  first.port.onMessage.emit({ type: "REMOVE_QUOTE", id: firstEntries[1].id });
+  await flush();
+  assert.deepEqual(f.state().queues[1].map(({ text }) => text), ["one-a", "one-c"]);
+  assert.deepEqual(f.state().queues[2].map(({ id }) => id), secondEntries.map(({ id }) => id));
+  assert.deepEqual(first.messages.at(-1).entries.map(({ text }) => text), ["one-a", "one-c"]);
+
+  first.port.onMessage.emit({ type: "CONSUME_QUOTES", ids: [firstEntries[0].id] });
+  await flush();
+  assert.deepEqual(f.state().queues[1].map(({ text }) => text), ["one-c"], "unlisted references keep their order");
+  assert.deepEqual(f.state().queues[2].map(({ id }) => id), secondEntries.map(({ id }) => id));
+
+  first.port.onMessage.emit({ type: "CONSUME_QUOTES", ids: [firstEntries[2].id] });
   await flush();
   assert.equal(f.state().queues[1].length, 0);
   assert.equal(f.state().queues[2].length, 1);
   assert.equal(first.messages.at(-1).entries.length, 0);
+});
+
+test("invalid CONSUME_QUOTES payloads leave every window queue unchanged", async () => {
+  const f = await fixture();
+  f.click("one-a", 1);
+  f.click("one-b", 1);
+  f.click("two-a", 2);
+  await flush();
+  const first = await f.panel(1);
+  await f.panel(2);
+  const before = structuredClone(f.state().queues);
+  for (const ids of ["not-an-array", [1], Array.from({ length: 21 }, (_, index) => `id-${index}`)]) {
+    first.port.onMessage.emit({ type: "CONSUME_QUOTES", ids });
+    await flush();
+    assert.deepEqual(f.state().queues, before);
+  }
 });
 
 test("website content scripts cannot connect to or acknowledge the selection queue", async () => {
@@ -262,7 +293,7 @@ test("overflow never silently discards existing queued selections", async () => 
   assert.equal(f.state().queues[1].length, 20);
   assert.equal(f.state().queues[1][0].text, "entry-0");
   assert.equal(f.state().queues[1].at(-1).text, "entry-19");
-  assert.match(f.state().notices[1], /20/);
+  assert.match(f.state().notices[1], /20.*引用/);
 });
 
 test("clearing a queue and closing a window delete only that window's data", async () => {

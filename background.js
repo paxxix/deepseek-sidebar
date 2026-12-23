@@ -43,7 +43,7 @@ async function publish(windowId, state) {
   await chrome.action.setBadgeText({ text: error ? "!" : count ? String(count) : "" });
   await chrome.action.setTitle({
     title: error ? "DeepSeek 小副屏：" + error :
-      count ? "DeepSeek 小副屏：" + count + " 段文字待添加，请在侧栏登录并打开对话" :
+      count ? "DeepSeek 小副屏：" + count + " 段引用待发送，请在侧栏输入框上方查看" :
       "打开 DeepSeek 小副屏",
   });
 }
@@ -75,7 +75,7 @@ async function enqueue(windowId, selection) {
   await changeState(windowId, (state) => {
     const entries = state.queues[windowId] ?? [];
     if (entries.length >= MAX_QUEUE_LENGTH) {
-      throw new Error("已有 20 段文字待添加，请在侧栏登录并打开对话，或清空待添加文字。");
+      throw new Error("已有 20 段引用待发送，请在侧栏移除或发送引用，或清空当前窗口引用。");
     }
     state.queues[windowId] = [
       ...entries,
@@ -131,8 +131,8 @@ chrome.runtime.onInstalled.addListener(() => {
     });
     for (const [id, title] of [
       ["open-deepseek-tab", "在新标签页打开 DeepSeek"],
-      ["retry-deepseek-queue", "重试添加"],
-      ["clear-deepseek-queue", "清空当前窗口待添加文字"],
+      ["retry-deepseek-queue", "重新显示引用"],
+      ["clear-deepseek-queue", "清空当前窗口引用"],
     ]) chrome.contextMenus.create({ id, title, contexts: ["action"] });
   })().catch(console.error);
 });
@@ -202,7 +202,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
-  // Only our sidepanel may read/acknowledge the selection queue.
+  // Only our sidepanel may read or change the quote queue.
   if (port.name !== "deepseek-sidebar" ||
       port.sender?.id !== chrome.runtime.id ||
       port.sender?.url !== chrome.runtime.getURL("sidepanel.html")) {
@@ -235,10 +235,20 @@ chrome.runtime.onConnect.addListener((port) => {
         return;
       }
       if (windowId === undefined) return;
-      if (message.type === "ACK") {
+      if (message.type === "REMOVE_QUOTE") {
+        if (typeof message.id !== "string") return;
         await changeState(windowId, (state) => {
           const entries = state.queues[windowId] ?? [];
           state.queues[windowId] = entries.filter(({ id }) => id !== message.id);
+          delete state.notices[windowId];
+        });
+      } else if (message.type === "CONSUME_QUOTES") {
+        if (!Array.isArray(message.ids) || message.ids.length > MAX_QUEUE_LENGTH ||
+            !message.ids.every((id) => typeof id === "string")) return;
+        const consumed = new Set(message.ids);
+        await changeState(windowId, (state) => {
+          const entries = state.queues[windowId] ?? [];
+          state.queues[windowId] = entries.filter(({ id }) => !consumed.has(id));
           delete state.notices[windowId];
         });
       } else if (message.type === "ERROR") {

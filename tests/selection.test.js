@@ -50,7 +50,7 @@ function fixture(initialText = "选中的网页文字") {
 
 const waitForSelection = () => new Promise((resolve) => setTimeout(resolve, 400));
 
-test("stable selection automatically enters the sidebar draft once per gesture", async () => {
+test("stable selection automatically enters the sidebar quote list once per gesture", async () => {
   const f = fixture();
   f.documentListeners.selectionchange();
   await waitForSelection();
@@ -63,7 +63,7 @@ test("stable selection automatically enters the sidebar draft once per gesture",
   assert.equal(f.sent.length, 1);
   assert.equal(f.sent[0].type, "ADD_SELECTION_FROM_PAGE");
   assert.equal(f.sent[0].text, "选中的网页文字");
-  assert.match(f.notice.textContent, /已加入/);
+  assert.match(f.notice.textContent, /已作为引用加入/);
 
   f.documentListeners.selectionchange();
   f.documentListeners.pointerup();
