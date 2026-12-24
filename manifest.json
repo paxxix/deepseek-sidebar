@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DeepSeek 小副屏",
-  "version": "1.0.6",
+  "version": "1.0.4",
   "description": "在 Chrome 原生侧边栏使用 DeepSeek；网页划词会显示为可单独删除的引用卡片，发送时与草稿一起提交。",
   "minimum_chrome_version": "116",
   "permissions": [
