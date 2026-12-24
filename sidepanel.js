@@ -1,4 +1,4 @@
-import { DEEPSEEK_URL, MAX_QUEUE_LENGTH } from "./shared.js";
+import { DEEPSEEK_URL, MAX_QUEUE_LENGTH, QUOTE_LIMIT_KEY, quoteLimitOrDefault } from "./shared.js";
 
 const NAMESPACE = "deepseek-sidebar-v1";
 const deepseekOrigin = new URL(DEEPSEEK_URL).origin;
@@ -7,8 +7,14 @@ const captureSettingKey = "selectionAutoAddEnabled";
 const frame = document.querySelector("#deepseek-frame");
 const pageTitle = document.querySelector("#page-title");
 const pageUrl = document.querySelector("#page-url");
+const settingsMenu = document.querySelector("#settings-menu");
 const captureToggle = document.querySelector("#capture-toggle");
 const noticeToggle = document.querySelector("#notice-toggle");
+const quoteLimitInput = document.querySelector("#quote-limit");
+const clearQuotesButton = document.querySelector("#clear-quotes");
+const quoteCount = document.querySelector("#quote-count");
+quoteLimitInput.max = String(MAX_QUEUE_LENGTH);
+document.querySelector("#quote-cap").textContent = `每窗 1–${MAX_QUEUE_LENGTH} 条`;
 const { id: windowId } = await chrome.windows.getCurrent();
 const token = crypto.randomUUID();
 
@@ -19,9 +25,7 @@ let portRegistered = false;
 let selectionTabId;
 let frameStarted = false;
 let pageRefreshRevision = 0;
-let selectionNoticeEnabled = true;
-let selectionAutoAddEnabled = true;
-let noticeSettingReady = false;
+const settings = { [noticeSettingKey]: true, [captureSettingKey]: true, [QUOTE_LIMIT_KEY]: MAX_QUEUE_LENGTH };
 
 function startFrame() {
   if (frameStarted) return;
@@ -42,64 +46,76 @@ function setSelectionTab(tabId) {
   }
 }
 
-function renderNoticeToggle() {
-  noticeToggle.setAttribute("aria-checked", String(selectionNoticeEnabled));
-  noticeToggle.querySelector(".setting-state").textContent = selectionNoticeEnabled ? "开" : "关";
-  noticeToggle.title = selectionNoticeEnabled ? "关闭划词结果提示" : "开启划词结果提示";
-  noticeToggle.disabled = !noticeSettingReady;
-  captureToggle.setAttribute("aria-checked", String(selectionAutoAddEnabled));
-  captureToggle.querySelector(".setting-state").textContent = selectionAutoAddEnabled ? "开" : "关";
-  captureToggle.title = selectionAutoAddEnabled ? "关闭划词自动加入引用" : "开启划词自动加入引用";
-  captureToggle.disabled = !noticeSettingReady;
+function renderSettings() {
+  for (const [button, key] of [[captureToggle, captureSettingKey], [noticeToggle, noticeSettingKey]]) {
+    const enabled = settings[key] !== false;
+    button.setAttribute("aria-checked", String(enabled));
+    button.title = (enabled ? "关闭" : "开启") + button.getAttribute("aria-label");
+    button.disabled = false;
+  }
+  quoteLimitInput.value = String(quoteLimitOrDefault(settings[QUOTE_LIMIT_KEY]));
+  quoteLimitInput.disabled = false;
 }
 
-function syncNoticeSetting(tabId = selectionTabId) {
+function renderClearQuotes() {
+  quoteCount.textContent = `${entries.length} 条`;
+  clearQuotesButton.disabled = !portRegistered || !entries.length;
+  clearQuotesButton.title = entries.length
+    ? "删除当前窗口的全部引用" : "当前没有待删除的引用";
+}
+
+clearQuotesButton.addEventListener("click", () => {
+  if (clearQuotesButton.disabled || !port) return;
+  clearQuotesButton.disabled = true;
+  try {
+    port.postMessage({ type: "CLEAR_QUOTES" });
+  } catch {
+    renderClearQuotes();
+  }
+});
+
+function syncSettings(tabId = selectionTabId) {
   if (!Number.isInteger(tabId)) return;
   void chrome.tabs.sendMessage(tabId, {
     type: "SELECTION_SETTINGS",
-    noticeEnabled: selectionNoticeEnabled,
-    autoAddEnabled: selectionAutoAddEnabled,
+    noticeEnabled: settings[noticeSettingKey] !== false,
+    autoAddEnabled: settings[captureSettingKey] !== false,
   }).catch(() => {});
 }
 
-async function loadNoticeSetting() {
-  try {
-    const stored = await chrome.storage.local.get([noticeSettingKey, captureSettingKey]);
-    selectionNoticeEnabled = stored[noticeSettingKey] !== false;
-    selectionAutoAddEnabled = stored[captureSettingKey] !== false;
-  } catch {
-    selectionNoticeEnabled = true;
-    selectionAutoAddEnabled = true;
-  }
-  noticeSettingReady = true;
-  renderNoticeToggle();
-  syncNoticeSetting();
+function saveSetting(key, value) {
+  void chrome.storage.local.set({ [key]: value }).catch(() => renderSettings());
 }
 
-function toggleSetting(key) {
-  const notice = key === noticeSettingKey;
-  const previous = notice ? selectionNoticeEnabled : selectionAutoAddEnabled;
-  if (notice) selectionNoticeEnabled = !previous;
-  else selectionAutoAddEnabled = !previous;
-  renderNoticeToggle();
-  const enabled = notice ? selectionNoticeEnabled : selectionAutoAddEnabled;
-  void chrome.storage.local.set({ [key]: enabled }).catch(() => {
-    if (notice) selectionNoticeEnabled = previous;
-    else selectionAutoAddEnabled = previous;
-    renderNoticeToggle();
-  });
-  syncNoticeSetting();
-}
-
-captureToggle.addEventListener("click", () => toggleSetting(captureSettingKey));
-noticeToggle.addEventListener("click", () => toggleSetting(noticeSettingKey));
+captureToggle.addEventListener("click", () => saveSetting(captureSettingKey, settings[captureSettingKey] === false));
+noticeToggle.addEventListener("click", () => saveSetting(noticeSettingKey, settings[noticeSettingKey] === false));
+quoteLimitInput.addEventListener("change", () => {
+  const limit = quoteLimitInput.valueAsNumber;
+  if (limit !== quoteLimitOrDefault(limit)) return renderSettings();
+  saveSetting(QUOTE_LIMIT_KEY, limit);
+});
+quoteLimitInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") quoteLimitInput.blur();
+});
+settingsMenu.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  settingsMenu.querySelector("summary").focus();
+  settingsMenu.open = false;
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!settingsMenu.contains(event.target)) settingsMenu.open = false;
+});
+window.addEventListener("blur", () => {
+  if (document.activeElement === frame) settingsMenu.open = false;
+});
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "local" || (!changes[noticeSettingKey] && !changes[captureSettingKey])) return;
-  if (changes[noticeSettingKey]) selectionNoticeEnabled = changes[noticeSettingKey].newValue !== false;
-  if (changes[captureSettingKey]) selectionAutoAddEnabled = changes[captureSettingKey].newValue !== false;
-  renderNoticeToggle();
-  syncNoticeSetting();
+  if (areaName !== "local") return;
+  for (const key of Object.keys(settings)) {
+    if (changes[key]) settings[key] = changes[key].newValue;
+  }
+  renderSettings();
+  syncSettings();
 });
 
 async function refreshPageContext() {
@@ -123,7 +139,7 @@ async function refreshPageContext() {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["selection.js"] });
       if (revision !== pageRefreshRevision) return;
       selectionTabId = tab.id;
-      syncNoticeSetting(tab.id);
+      syncSettings(tab.id);
       setSelectionTab(tab.id);
     } catch {
       if (revision !== pageRefreshRevision) return;
@@ -168,11 +184,13 @@ function connect() {
       setSelectionTab(selectionTabId);
     }
     entries = Array.isArray(message.entries) ? message.entries : [];
+    renderClearQuotes();
     syncQuotes();
   });
   port.onDisconnect.addListener(() => {
     portRegistered = false;
     port = undefined;
+    renderClearQuotes();
     setTimeout(connect, 500);
   });
   port.postMessage({ type: "REGISTER", windowId });
@@ -202,11 +220,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       !ids.every((id) => typeof id === "string" && id.length <= 128)) return;
   const removed = new Set(ids);
   entries = entries.filter(({ id }) => !removed.has(id));
+  renderClearQuotes();
   port?.postMessage(message.type === "QUOTE_REMOVE" ?
     { type: "REMOVE_QUOTE", id: message.id } : { type: "CONSUME_QUOTES", ids });
 });
 
 connect();
-renderNoticeToggle();
-void loadNoticeSetting();
+renderClearQuotes();
+Object.assign(settings, await chrome.storage.local.get(settings).catch(() => ({ [captureSettingKey]: false })));
+renderSettings();
 void refreshPageContext();

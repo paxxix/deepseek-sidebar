@@ -1,5 +1,5 @@
 import {
-  MAX_QUEUE_LENGTH, STATE_KEY, MENU_ID, normalizeSelection,
+  MAX_QUEUE_LENGTH, QUOTE_LIMIT_KEY, quoteLimitOrDefault, STATE_KEY, MENU_ID, normalizeSelection,
   createEmbedRule, readActiveSelection, DEEPSEEK_URL,
 } from "./shared.js";
 
@@ -51,9 +51,16 @@ async function publish(windowId, state) {
 function changeState(windowId, update) {
   return serialized(async () => {
     const state = await getState();
-    update(state);
+    await update(state);
     await chrome.storage.session.set({ [STATE_KEY]: state });
     await publish(windowId, state);
+  });
+}
+
+function clearQuotes(windowId) {
+  return changeState(windowId, (state) => {
+    delete state.queues[windowId];
+    delete state.notices[windowId];
   });
 }
 
@@ -72,10 +79,12 @@ function openPanel(windowId) {
 
 async function enqueue(windowId, selection) {
   const text = normalizeSelection(selection);
-  await changeState(windowId, (state) => {
+  await changeState(windowId, async (state) => {
+    const settings = await chrome.storage.local.get(QUOTE_LIMIT_KEY);
+    const quoteLimit = quoteLimitOrDefault(settings[QUOTE_LIMIT_KEY]);
     const entries = state.queues[windowId] ?? [];
-    if (entries.length >= MAX_QUEUE_LENGTH) {
-      throw new Error("已有 20 段引用待发送，请在侧栏移除或发送引用，或清空当前窗口引用。");
+    if (entries.length >= quoteLimit) {
+      throw new Error(`当前窗口已有 ${entries.length} 条引用，上限为 ${quoteLimit} 条。请先移除或发送引用。`);
     }
     state.queues[windowId] = [
       ...entries,
@@ -147,10 +156,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   } else if (info.menuItemId === "open-deepseek-tab") {
     void chrome.tabs.create({ url: DEEPSEEK_URL }).catch(console.error);
   } else if (info.menuItemId === "clear-deepseek-queue") {
-    void changeState(windowId, (state) => {
-      delete state.queues[windowId];
-      delete state.notices[windowId];
-    }).catch(console.error);
+    void clearQuotes(windowId).catch(console.error);
   } else if (info.menuItemId === "retry-deepseek-queue") {
     const opening = openPanel(windowId);
     void Promise.all([opening, changeState(windowId, (state) => {
@@ -235,7 +241,9 @@ chrome.runtime.onConnect.addListener((port) => {
         return;
       }
       if (windowId === undefined) return;
-      if (message.type === "REMOVE_QUOTE") {
+      if (message.type === "CLEAR_QUOTES") {
+        await clearQuotes(windowId);
+      } else if (message.type === "REMOVE_QUOTE") {
         if (typeof message.id !== "string") return;
         await changeState(windowId, (state) => {
           const entries = state.queues[windowId] ?? [];
@@ -274,8 +282,5 @@ chrome.windows.onRemoved.addListener((windowId) => {
   updatePageSelection(selectionTabsByWindow.get(windowId), false);
   selectionTabsByWindow.delete(windowId);
   panelPorts.delete(windowId);
-  void changeState(windowId, (state) => {
-    delete state.queues[windowId];
-    delete state.notices[windowId];
-  }).catch(console.error);
+  void clearQuotes(windowId).catch(console.error);
 });

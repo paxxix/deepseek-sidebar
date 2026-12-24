@@ -19,11 +19,21 @@
       <div class="settings-panel" role="group" aria-label="划词设置">
         <button id="capture-toggle" class="setting-toggle" type="button" role="switch"
           aria-label="划词自动加入引用" aria-checked="true" title="关闭划词自动加入引用" disabled>
-          <span>自动加入引用</span><span class="setting-state">开</span>
+          <span>自动加入引用</span><span class="setting-state" aria-hidden="true"></span>
         </button>
         <button id="notice-toggle" class="setting-toggle" type="button" role="switch"
           aria-label="划词结果提示" aria-checked="true" title="关闭划词结果提示" disabled>
-          <span>划词结果提示</span><span class="setting-state">开</span>
+          <span>划词结果提示</span><span class="setting-state" aria-hidden="true"></span>
+        </button>
+        <label class="setting-number" for="quote-limit">
+          <span>划词引用上限</span>
+          <span class="setting-cap" id="quote-cap"></span>
+          <input id="quote-limit" type="number" min="1" step="1"
+            inputmode="numeric" aria-label="每个窗口的引用数量上限" aria-describedby="quote-cap" disabled>
+        </label>
+        <button id="clear-quotes" class="clear-quotes" type="button" aria-label="清空当前窗口的全部引用"
+          title="删除当前窗口的全部引用" disabled>
+          <span>清空全部引用</span><span id="quote-count"></span>
         </button>
       </div>
     </details>
