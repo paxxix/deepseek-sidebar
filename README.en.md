@@ -49,7 +49,7 @@ No build step or npm installation is required. Keep the extracted folder in plac
 
 Click the <img src="icons/icon.svg" width="16" height="16" alt="DeepSeek Sidebar icon"> in the toolbar to open the panel. Drag its edge to adjust the width; Chrome settings control which side it appears on.
 
-Open the sidebar, then select text on a regular web page. After the selection settles, a quote card appears above the DeepSeek composer and the existing draft stays unchanged. Remove any quote with its × button. When you send with Enter or the send button, the remaining quotes are merged with your draft. The header shows the active page title and full URL. The extension does not send without your action or read the entire page body.
+Open the sidebar, then select text on a regular web page. After the selection settles, a quote card appears above the DeepSeek composer and the existing draft stays unchanged. Use the gear in the top-right to independently turn off automatic quote capture or the selection result notice. Remove any quote with its one-click × button. When you send with Enter or the send button, the remaining quotes are merged with your draft. The header shows the active page title and full URL. The extension does not send without your action or read the entire page body.
 
 The default shortcut is **Alt + Shift + D**, or **Option + Shift + D** on macOS. Configure it at `chrome://extensions/shortcuts`. With selected text, it opens the panel and adds a quote (without closing an already open panel). Without a selection, it only toggles the panel.
 

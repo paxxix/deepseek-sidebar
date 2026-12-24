@@ -2,9 +2,13 @@ import { DEEPSEEK_URL, MAX_QUEUE_LENGTH } from "./shared.js";
 
 const NAMESPACE = "deepseek-sidebar-v1";
 const deepseekOrigin = new URL(DEEPSEEK_URL).origin;
+const noticeSettingKey = "selectionNoticeEnabled";
+const captureSettingKey = "selectionAutoAddEnabled";
 const frame = document.querySelector("#deepseek-frame");
 const pageTitle = document.querySelector("#page-title");
 const pageUrl = document.querySelector("#page-url");
+const captureToggle = document.querySelector("#capture-toggle");
+const noticeToggle = document.querySelector("#notice-toggle");
 const { id: windowId } = await chrome.windows.getCurrent();
 const token = crypto.randomUUID();
 
@@ -15,6 +19,9 @@ let portRegistered = false;
 let selectionTabId;
 let frameStarted = false;
 let pageRefreshRevision = 0;
+let selectionNoticeEnabled = true;
+let selectionAutoAddEnabled = true;
+let noticeSettingReady = false;
 
 function startFrame() {
   if (frameStarted) return;
@@ -34,6 +41,66 @@ function setSelectionTab(tabId) {
     port.postMessage({ type: "ACTIVE_TAB", tabId: Number.isInteger(tabId) ? tabId : null });
   }
 }
+
+function renderNoticeToggle() {
+  noticeToggle.setAttribute("aria-checked", String(selectionNoticeEnabled));
+  noticeToggle.querySelector(".setting-state").textContent = selectionNoticeEnabled ? "开" : "关";
+  noticeToggle.title = selectionNoticeEnabled ? "关闭划词结果提示" : "开启划词结果提示";
+  noticeToggle.disabled = !noticeSettingReady;
+  captureToggle.setAttribute("aria-checked", String(selectionAutoAddEnabled));
+  captureToggle.querySelector(".setting-state").textContent = selectionAutoAddEnabled ? "开" : "关";
+  captureToggle.title = selectionAutoAddEnabled ? "关闭划词自动加入引用" : "开启划词自动加入引用";
+  captureToggle.disabled = !noticeSettingReady;
+}
+
+function syncNoticeSetting(tabId = selectionTabId) {
+  if (!Number.isInteger(tabId)) return;
+  void chrome.tabs.sendMessage(tabId, {
+    type: "SELECTION_SETTINGS",
+    noticeEnabled: selectionNoticeEnabled,
+    autoAddEnabled: selectionAutoAddEnabled,
+  }).catch(() => {});
+}
+
+async function loadNoticeSetting() {
+  try {
+    const stored = await chrome.storage.local.get([noticeSettingKey, captureSettingKey]);
+    selectionNoticeEnabled = stored[noticeSettingKey] !== false;
+    selectionAutoAddEnabled = stored[captureSettingKey] !== false;
+  } catch {
+    selectionNoticeEnabled = true;
+    selectionAutoAddEnabled = true;
+  }
+  noticeSettingReady = true;
+  renderNoticeToggle();
+  syncNoticeSetting();
+}
+
+function toggleSetting(key) {
+  const notice = key === noticeSettingKey;
+  const previous = notice ? selectionNoticeEnabled : selectionAutoAddEnabled;
+  if (notice) selectionNoticeEnabled = !previous;
+  else selectionAutoAddEnabled = !previous;
+  renderNoticeToggle();
+  const enabled = notice ? selectionNoticeEnabled : selectionAutoAddEnabled;
+  void chrome.storage.local.set({ [key]: enabled }).catch(() => {
+    if (notice) selectionNoticeEnabled = previous;
+    else selectionAutoAddEnabled = previous;
+    renderNoticeToggle();
+  });
+  syncNoticeSetting();
+}
+
+captureToggle.addEventListener("click", () => toggleSetting(captureSettingKey));
+noticeToggle.addEventListener("click", () => toggleSetting(noticeSettingKey));
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || (!changes[noticeSettingKey] && !changes[captureSettingKey])) return;
+  if (changes[noticeSettingKey]) selectionNoticeEnabled = changes[noticeSettingKey].newValue !== false;
+  if (changes[captureSettingKey]) selectionAutoAddEnabled = changes[captureSettingKey].newValue !== false;
+  renderNoticeToggle();
+  syncNoticeSetting();
+});
 
 async function refreshPageContext() {
   const revision = ++pageRefreshRevision;
@@ -56,6 +123,7 @@ async function refreshPageContext() {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["selection.js"] });
       if (revision !== pageRefreshRevision) return;
       selectionTabId = tab.id;
+      syncNoticeSetting(tab.id);
       setSelectionTab(tab.id);
     } catch {
       if (revision !== pageRefreshRevision) return;
@@ -139,4 +207,6 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 });
 
 connect();
+renderNoticeToggle();
+void loadNoticeSetting();
 void refreshPageContext();

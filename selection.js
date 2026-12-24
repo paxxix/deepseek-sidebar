@@ -36,6 +36,8 @@
   document.documentElement.append(host);
 
   let active = false;
+  let noticeEnabled = true;
+  let autoAddEnabled = true;
   let gestureId = 0;
   let lastSendKey = "";
   let writes = Promise.resolve();
@@ -66,30 +68,37 @@
   }
 
   async function addSelection(rect, text) {
-    if (!active) return;
+    if (!active || !autoAddEnabled) return;
     if (text.length > 60000) {
+      if (!noticeEnabled) return;
       notice.textContent = "选区超过 60,000 字符，请分段选择。";
       host.style.display = "block";
       position(rect);
       return;
     }
-    notice.textContent = "正在加入 DeepSeek 侧栏引用…";
-    host.style.display = "block";
-    position(rect);
-    clearTimeout(hideTimer);
+    if (noticeEnabled) {
+      notice.textContent = "正在加入 DeepSeek 侧栏引用…";
+      host.style.display = "block";
+      position(rect);
+      clearTimeout(hideTimer);
+    }
     try {
       const response = await chrome.runtime.sendMessage({ type: "ADD_SELECTION_FROM_PAGE", text });
       if (!response?.ok) throw new Error(response?.error || "添加失败，请重试。");
-      notice.textContent = "已作为引用加入 DeepSeek 侧栏，可在输入框上方单独移除。";
+      if (active && autoAddEnabled && noticeEnabled) {
+        notice.textContent = "已作为引用加入 DeepSeek 侧栏，可在输入框上方单独移除。";
+      }
     } catch (error) {
-      notice.textContent = String(error?.message || "添加失败，请重试。").slice(0, 180);
+      if (active && autoAddEnabled && noticeEnabled) {
+        notice.textContent = String(error?.message || "添加失败，请重试。").slice(0, 180);
+      }
     } finally {
-      hideTimer = setTimeout(hide, 1800);
+      if (active && autoAddEnabled && noticeEnabled) hideTimer = setTimeout(hide, 1800);
     }
   }
 
   function schedule() {
-    if (!active) return;
+    if (!active || !autoAddEnabled) return;
     clearTimeout(updateTimer);
     updateTimer = setTimeout(() => {
       const selected = getSelection();
@@ -113,6 +122,14 @@
       clearTimeout(updateTimer);
       clearTimeout(hideTimer);
       hide();
+    } else if (message?.type === "SELECTION_SETTINGS" &&
+        typeof message.noticeEnabled === "boolean" && typeof message.autoAddEnabled === "boolean") {
+      noticeEnabled = message.noticeEnabled;
+      autoAddEnabled = message.autoAddEnabled;
+      if (!noticeEnabled || !autoAddEnabled) {
+        clearTimeout(hideTimer);
+        hide();
+      }
     }
   });
 

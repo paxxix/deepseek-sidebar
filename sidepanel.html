@@ -14,6 +14,19 @@
       <strong id="page-title">读取网页信息中…</strong>
       <span id="page-url"></span>
     </div>
+    <details id="settings-menu" class="settings-menu">
+      <summary class="settings-trigger" aria-label="设置" title="设置">⚙</summary>
+      <div class="settings-panel" role="group" aria-label="划词设置">
+        <button id="capture-toggle" class="setting-toggle" type="button" role="switch"
+          aria-label="划词自动加入引用" aria-checked="true" title="关闭划词自动加入引用" disabled>
+          <span>自动加入引用</span><span class="setting-state">开</span>
+        </button>
+        <button id="notice-toggle" class="setting-toggle" type="button" role="switch"
+          aria-label="划词结果提示" aria-checked="true" title="关闭划词结果提示" disabled>
+          <span>划词结果提示</span><span class="setting-state">开</span>
+        </button>
+      </div>
+    </details>
   </header>
   <iframe id="deepseek-frame" title="DeepSeek 官方网页版"
     allow="clipboard-read; clipboard-write"

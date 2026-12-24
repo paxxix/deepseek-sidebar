@@ -11,6 +11,8 @@ html, body {
   overflow: hidden;
 }
 .page-bar {
+  position: relative;
+  z-index: 2;
   box-sizing: border-box;
   height: 58px;
   padding: 8px 12px;
@@ -32,6 +34,7 @@ html, body {
   font-size: 16px;
 }
 .page-details {
+  flex: 1;
   min-width: 0;
   display: grid;
   gap: 3px;
@@ -44,6 +47,61 @@ html, body {
 }
 #page-title { color: #f4f5f8; font-size: 13px; font-weight: 600; line-height: 17px; }
 #page-url { color: #9ba2b2; font-size: 10px; line-height: 14px; }
+.settings-menu { position: relative; flex: none; }
+.settings-trigger {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid #3a4050;
+  border-radius: 9px;
+  background: #20232b;
+  color: #cbd1dd;
+  cursor: pointer;
+  font-size: 18px;
+  list-style: none;
+}
+.settings-trigger::-webkit-details-marker { display: none; }
+.settings-menu[open] .settings-trigger { border-color: #5367b6; color: #b7c4ff; }
+.settings-trigger:focus-visible,
+.setting-toggle:focus-visible { outline: 2px solid #8799ff; outline-offset: 2px; }
+.settings-panel {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 7px);
+  right: 0;
+  width: max-content;
+  min-width: 190px;
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  border: 1px solid #343946;
+  border-radius: 12px;
+  background: #1b1e25;
+  box-shadow: 0 10px 30px #0008;
+}
+.setting-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #d7dbe4;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.setting-toggle:hover { background: #272b35; }
+.setting-toggle[aria-checked="true"] .setting-state { color: #aebcff; }
+.setting-toggle[aria-checked="false"] .setting-state { color: #9299a8; }
+.setting-toggle:disabled { cursor: wait; opacity: .65; }
 iframe {
   display: block;
   width: 100%;

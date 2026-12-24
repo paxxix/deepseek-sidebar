@@ -90,3 +90,34 @@ test("oversized selection is reported without sending it", async () => {
   assert.match(f.notice.textContent, /60,000/);
   assert.equal(f.sent.length, 0);
 });
+
+test("disabling the selection notice keeps automatic quote capture enabled", async () => {
+  const f = fixture();
+  f.extensionMessage({ type: "SELECTION_ACTIVE" });
+  f.extensionMessage({ type: "SELECTION_SETTINGS", noticeEnabled: false, autoAddEnabled: true });
+  f.documentListeners.selectionchange();
+  f.documentListeners.pointerup();
+  await waitForSelection();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].type, "ADD_SELECTION_FROM_PAGE");
+  assert.equal(f.host.style.display, "none");
+
+  f.extensionMessage({ type: "SELECTION_SETTINGS", noticeEnabled: true, autoAddEnabled: true });
+  f.documentListeners.pointerdown();
+  f.documentListeners.pointerup();
+  await waitForSelection();
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.host.style.display, "block");
+  assert.match(f.notice.textContent, /已作为引用加入/);
+});
+
+test("disabling automatic references leaves oversized-selection feedback disabled", async () => {
+  const f = fixture("x".repeat(60001));
+  f.extensionMessage({ type: "SELECTION_ACTIVE" });
+  f.extensionMessage({ type: "SELECTION_SETTINGS", noticeEnabled: true, autoAddEnabled: false });
+  f.documentListeners.selectionchange();
+  await waitForSelection();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.host.style.display, "none");
+  assert.equal(f.notice.textContent, "");
+});

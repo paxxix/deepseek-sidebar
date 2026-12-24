@@ -73,7 +73,7 @@ try {
       response.end(mockSite());
     } else if (host === "example.com" && request.url === "/reading") {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end('<title>网页引用测试</title><p>阅读 <span id="sample">WebQuote</span> 示例。</p>');
+      response.end('<title>网页引用测试</title><p>阅读 <span id="sample">WebQuote</span> 示例。</p><script>window.selectionNoticeShown=false;new MutationObserver(records=>records.forEach(record=>{const node=record.target;if(record.type==="attributes"&&record.attributeName==="style"&&node.parentElement===document.documentElement&&node.style.display==="block"&&node.style.left)window.selectionNoticeShown=true})).observe(document.documentElement,{attributes:true,subtree:true})</script>');
     } else if (host === "example.com") {
       response.writeHead(200, { "content-type": "text/html" });
       response.end('<iframe src="https://chat.deepseek.com/"></iframe>');
@@ -132,6 +132,21 @@ try {
   const consoleErrors = [];
   panel.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+  const settingsMenu = panel.locator("#settings-menu");
+  await settingsMenu.locator("summary").click();
+  await panel.locator("#notice-toggle:not(:disabled)").waitFor();
+  const captureToggle = panel.locator("#capture-toggle");
+  const noticeToggle = panel.locator("#notice-toggle");
+  assert.equal(await captureToggle.getAttribute("aria-checked"), "true");
+  assert.equal(await noticeToggle.getAttribute("aria-checked"), "true");
+  await noticeToggle.click();
+  await captureToggle.click();
+  const storedSettings = await worker.evaluate(async () => chrome.storage.local.get([
+    "selectionNoticeEnabled", "selectionAutoAddEnabled",
+  ]));
+  assert.equal(storedSettings.selectionNoticeEnabled, false);
+  assert.equal(storedSettings.selectionAutoAddEnabled, false);
+  console.log("PASS: gear menu independently turns off the selection notice and automatic quote capture.");
   const layout = await panel.evaluate(() => ({
     children: Array.from(document.body.children, (node) => node.tagName),
     headerHeight: document.querySelector(".page-bar").getBoundingClientRect().height,
@@ -217,6 +232,14 @@ try {
   await reader.bringToFront();
   await panel.waitForFunction(() => document.querySelector("#page-title").textContent === "网页引用测试");
   assert.equal(await panel.locator("#page-url").textContent(), reader.url());
+  await reader.locator("#sample").dblclick();
+  await reader.waitForTimeout(500);
+  assert.deepEqual(await readQueue(), [], "disabled automatic references must not change the quote queue");
+  assert.equal(await reader.evaluate(() => window.selectionNoticeShown), false);
+  await panel.bringToFront();
+  await captureToggle.click();
+  assert.equal(await captureToggle.getAttribute("aria-checked"), "true");
+  await reader.bringToFront();
   await reader.locator("#sample").dblclick();
   const selected = await reader.evaluate(() => window.getSelection().toString());
   assert.equal(selected.trim(), "WebQuote");
